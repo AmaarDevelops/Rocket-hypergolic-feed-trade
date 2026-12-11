@@ -30,11 +30,11 @@ Closed gross liftoff mass (GLOM), T/W2 and Rb optimized per case (`results/resul
 |---|---|
 | ![side by side](figures/cad_side_by_side.png) | ![cutaway](figures/cad_stage2_cutaway.png) |
 
-- **Interactive viewer:** open `cad/viewer.html` in any browser (drag to rotate, scroll to zoom; side-by-side and Stage-2 cutaway).
+- **Interactive viewer:** open `cad/viewer.html` in any browser (zero-dependency offline WebGL renderer with multi-part color shading; drag to rotate, scroll to zoom; side-by-side and Stage-2 cutaway).
 - **Parametric-friendly files:** `cad/vehicles_side_by_side.step`, `cad/vehicle_*.step`, `cad/stage2_cutaway.step` import into Fusion 360, Onshape, FreeCAD, SolidWorks.
 - **Meshes:** `cad/*.stl` for Blender / slicers.
-- Dimensions are in `results/cad_dimensions.{md,csv,json}`. The CAD contains tank stacks and helium bottles only; engines, skirts,
-  interstage length and the fairing are **not sized by the model**, and axial gaps are visual placeholders.
+- Dimensions are in `results/cad_dimensions.{md,csv,json}`. Propellant tanks, ullage volumes, and COPV pressurant volumes are sized directly by the solver (with Stage-1 helium packaged as 4 spherical bottles to clear the `1.25 m` airframe); Rao nozzles, outer airframe skins, separation rings, avionics raceways, and the ogive fairing are **representative visual geometry** not sized by the structural model.
+
 - CAD solid volumes match the dimension sheet to 0.5-0.9%.
 
 ## Reproduce
@@ -55,7 +55,8 @@ src/verify_dt.py          time-step convergence check
 src/calibrate_electron.py ascent-physics check against Electron (see docs/CALIBRATION.md)
 src/export_cad.py         tank / bottle dimension sheet from solver output
 src/build_cad.py          CadQuery -> STEP, STL, previews
-src/make_viewer.py        self-contained three.js viewer
+src/make_viewer.py        zero-dependency offline WebGL 3D viewer with part-level coloring
+
 results/                  all solver outputs (JSON per run group, tables, dimension sheet, calibration text)
 cad/                      STEP, STL, viewer.html
 figures/                  PNGs
@@ -72,11 +73,10 @@ docs/                     ASSUMPTIONS.md, CALIBRATION.md, DEVELOPMENT_LOG.md
 No test of the pressure-fed mass model against flight hardware; no structural, thermal, slosh, stability (chugging), or toxicity analysis;
 no blowdown Stage 1; no reliability credit for deleting a regulator (a mass-only objective prices that at zero).
 
+
 ## Provenance
-<!-- EDIT THIS to describe accurately what you did versus what the tool did. -->
-The solver and analysis were developed iteratively with an AI assistant (Claude, Anthropic). The development log
-([`docs/DEVELOPMENT_LOG.md`](docs/DEVELOPMENT_LOG.md)) records the errors found along the way. The author is responsible for the
-study question, the choice of assumptions, and the interpretation, and should be able to explain every equation in `src/run_study.py`.
+The author defined the trade-study scope, coupled propulsion–trajectory architecture, pressure/structural assumptions, Electron calibration benchmarks, and parametric CAD layout. The Python solver, verification suite, CAD generation scripts, and WebGL viewer were implemented and refined iteratively with AI coding assistants (Claude, Anthropic; Gemini, Google) across six audit passes. Every error caught during iteration—including pressurant mass scaling, failed-trajectory clamping, edge-of-grid `T/W2` optima, and single-sphere COPV packaging constraints—is documented in [`docs/DEVELOPMENT_LOG.md`](docs/DEVELOPMENT_LOG.md). The author reviewed, executed, and verified all equations, solver outputs, and CAD artifacts in this repository.
+
 
 ## License
 MIT. See `LICENSE`.

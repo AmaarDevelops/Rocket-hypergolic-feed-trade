@@ -1,17 +1,62 @@
 #!/usr/bin/env bash
-# Usage: ./run_all.sh [fast]
-#   fast : tests + R/R baselines + break-even + dt check + tables/CAD/viewer/calibration  (~2 min, single core)
-#   (none): everything, including all blowdown sweeps and sensitivities                    (~15 min, single core)
 set -euo pipefail
-cd "$(dirname "$0")/results"; export PYTHONPATH=../src
-python3 ../src/run_study.py --group tests
-GRPS="rr"
-[ "${1:-}" != "fast" ] && GRPS="rr rb0 rb1 rb2 rb3 rb4 rbalu sens1 sens2 sigma600 sigma750 sigma900"
-for g in $GRPS; do python3 ../src/run_study.py --group "$g" | grep -E "done|FAIL" || true; done
-if [ "${1:-}" != "fast" ]; then python3 ../src/breakeven.py; python3 ../src/verify_dt.py; fi
-python3 ../src/make_outputs.py > /dev/null && mv -f fig_glom.png ../figures/
-python3 ../src/export_cad.py > /dev/null
-python3 ../src/build_cad.py
-python3 ../src/make_viewer.py
-python3 ../src/calibrate_electron.py | tee calibration_electron.txt
-echo "done. Open cad/viewer.html in a browser; STEP files are in cad/."
+
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+cd "$ROOT_DIR"
+
+MODE="${1:-full}"
+PYTHON_BIN="${PYTHON:-python3}"
+
+if ! command -v "$PYTHON_BIN" >/dev/null 2>&1; then
+  PYTHON_BIN="python"
+fi
+
+echo "==> Running in mode: $MODE (using $PYTHON_BIN)"
+
+if [ "$MODE" = "fast" ]; then
+  echo "==> [1/6] Running unit tests & R/R baselines..."
+  "$PYTHON_BIN" src/run_study.py --fast
+
+  echo "==> [2/6] Running Electron ascent calibration check..."
+  "$PYTHON_BIN" src/calibrate_electron.py
+
+  echo "==> [3/6] Regenerating tables and GLOM figure..."
+  "$PYTHON_BIN" src/make_outputs.py
+
+  echo "==> [4/6] Exporting CAD dimension sheet..."
+  "$PYTHON_BIN" src/export_cad.py
+
+  echo "==> [5/6] Building 3D CAD STEP/STL assemblies..."
+  "$PYTHON_BIN" src/build_cad.py
+
+  echo "==> [6/6] Building offline WebGL viewer & rendering static CAD PNGs..."
+  "$PYTHON_BIN" src/make_viewer.py
+  "$PYTHON_BIN" src/render_cad_figures.py
+else
+  echo "==> [1/8] Running full trade-study sweeps & sensitivity matrix..."
+  "$PYTHON_BIN" src/run_study.py
+
+  echo "==> [2/8] Running feed-system breakeven multiplier sweep..."
+  "$PYTHON_BIN" src/breakeven.py
+
+  echo "==> [3/8] Running time-step convergence check..."
+  "$PYTHON_BIN" src/verify_dt.py
+
+  echo "==> [4/8] Running Electron ascent calibration check..."
+  "$PYTHON_BIN" src/calibrate_electron.py
+
+  echo "==> [5/8] Regenerating tables and GLOM figure..."
+  "$PYTHON_BIN" src/make_outputs.py
+
+  echo "==> [6/8] Exporting CAD dimension sheet..."
+  "$PYTHON_BIN" src/export_cad.py
+
+  echo "==> [7/8] Building 3D CAD STEP/STL assemblies..."
+  "$PYTHON_BIN" src/build_cad.py
+
+  echo "==> [8/8] Building offline WebGL viewer & rendering static CAD PNGs..."
+  "$PYTHON_BIN" src/make_viewer.py
+  "$PYTHON_BIN" src/render_cad_figures.py
+fi
+
+echo "==> Done. Updated outputs in results/, cad/, and figures/."
