@@ -1,0 +1,3 @@
+numpy
+matplotlib
+cadquery   # only needed for src/build_cad.py (STEP/STL export); the solver itself uses the standard library only

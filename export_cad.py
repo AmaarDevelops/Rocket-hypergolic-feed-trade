@@ -1,0 +1,84 @@
+"""Export CAD-ready tank/bottle geometry for the two locked vehicles from the solver's JSON output.
+Reads results_rr.json and results_rb2.json; recomputes geometry with the SAME formulas as run_study.tank()/helium().
+Scope: propellant tank stack and helium bottles only. Engines, skirts, interstage length, fairing, plumbing
+runs are NOT sized by the model and are not exported."""
+import json, math, csv
+from dataclasses import replace
+from run_study import P, MATS
+
+def load(name):
+    for f in ("results_rr.json", "results_rb2.json"):
+        for r in json.load(open(f)):
+            if r["name"] == name: return r
+    raise KeyError(name)
+
+def stage_geom(p, label, prop, ull, D, parts, regulated, he_gas_kg=0.0):
+    R = D / 2; hv = math.pi * D**3 / 24; dome_h = D / 4                 # 2:1 ellipsoidal dome, volume pi D^3/24
+    f_ox = p.of / (1 + p.of)
+    v_prop_ox = prop * f_ox / p.rho_ox; v_prop_fu = prop * (1 - f_ox) / p.rho_fu
+    v_ox = v_prop_ox * (1 + ull); v_fu = v_prop_fu * (1 + ull)         # tank volumes incl. ullage
+    A = math.pi * R * R
+    L_ox = (v_ox - 2 * hv) / A; L_fu = (v_fu - 2 * hv) / A
+    L_tot_model = parts["L"]
+    assert abs((L_ox + L_fu) - L_tot_model) < 0.02, (label, L_ox + L_fu, L_tot_model)   # consistency with solver
+    stack = L_ox + L_fu + 4 * dome_h
+    g = dict(stage=label, diameter_m=D, wall_t_mm=parts["t_mm"], wall_governed_by=parts["gov"],
+             ullage_frac_of_prop_vol=ull, propellant_kg=prop,
+             ox_prop_vol_m3=v_prop_ox, fuel_prop_vol_m3=v_prop_fu, ox_tank_vol_m3=v_ox, fuel_tank_vol_m3=v_fu,
+             ox_cyl_len_m=L_ox, fuel_cyl_len_m=L_fu, dome_height_m=dome_h, domes=4,
+             tank_stack_len_m=stack, tank_mass_kg=parts["tank"], feed_system_mass_kg=parts["helium_sys"],
+             engine_mass_kg=parts["engine"], design_pressure_bar=p.pt0, burst_sf=p.sf)
+    if regulated:
+        vb = he_gas_kg * p.r_he * p.t_bot / p.pb0                          # bottle volume from stored He mass
+        g.update(he_bottle_vol_L=vb * 1e3, he_bottle_sphere_dia_m=(6 * vb / math.pi) ** (1 / 3),
+                 he_bottle_pressure_bar=p.pb0 / 1e5, he_stored_mass_kg=he_gas_kg)
+    else:
+        g.update(he_bottle_vol_L=0.0, he_bottle_sphere_dia_m=0.0, he_bottle_pressure_bar=0.0, he_stored_mass_kg=0.0)
+    return g
+
+out = {}
+for key, name in (("RR_COPV", "R/R | COPV"), ("RB_COPV_n1.30", "R/B | COPV n=1.30")):
+    r = load(name)
+    p = replace(P(), **r.get("over", {}), twr2=r["twr2"])
+    s1 = stage_geom(p, "S1", r["m1p"], p.ullage_reg, p.d1, r["s1"], True, he_gas_kg=None or 0.0)
+    # S1 helium stored mass: recompute from gas laws exactly as helium() does
+    vp1 = r["m1p"] / p.rho_bulk; m_used = p.pt0 * 1e5 * vp1 / (p.r_he * p.t_ull)
+    vb1 = m_used * p.r_he * p.t_bot * p.he_disc / (p.pb0 - p.pbf); gas1 = p.pb0 * vb1 / (p.r_he * p.t_bot)
+    s1.update(he_bottle_vol_L=vb1 * 1e3, he_bottle_sphere_dia_m=(6 * vb1 / math.pi) ** (1 / 3),
+              he_bottle_pressure_bar=p.pb0 / 1e5, he_stored_mass_kg=gas1)
+    blow = r["blow"]; ull2 = 1 / (r["rb"] - 1) if blow else p.ullage_reg
+    s2 = stage_geom(p, "S2", r["m2p"], ull2, p.d2, r["s2"], not blow)
+    if not blow:
+        vp2 = r["m2p"] / p.rho_bulk; mu2 = p.pt0 * 1e5 * vp2 / (p.r_he * p.t_ull)
+        vb2 = mu2 * p.r_he * p.t_bot * p.he_disc / (p.pb0 - p.pbf); gas2 = p.pb0 * vb2 / (p.r_he * p.t_bot)
+        s2.update(he_bottle_vol_L=vb2 * 1e3, he_bottle_sphere_dia_m=(6 * vb2 / math.pi) ** (1 / 3),
+                  he_bottle_pressure_bar=p.pb0 / 1e5, he_stored_mass_kg=gas2)
+    out[key] = dict(name=name, GLOM_kg=r["glom"], payload_kg=p.payload, fairing_kg=p.fairing, twr1=p.twr1, twr2=r["twr2"],
+                    rb=r["rb"], n_poly=r["n"] if blow else None, S1_dry_kg=r["m1_dry"], S2_dry_kg=r["m2_dry"],
+                    S2_m0_kg=r["m2_m0"], S1=s1, S2=s2)
+
+json.dump(out, open("cad_dimensions.json", "w"), indent=1)
+keys = list(out["RR_COPV"]["S1"].keys())
+with open("cad_dimensions.csv", "w", newline="") as fh:
+    w = csv.writer(fh); w.writerow(["parameter", "RR_COPV_S1", "RR_COPV_S2", "RB_n1.30_S1", "RB_n1.30_S2"])
+    for k in keys:
+        if k == "stage": continue
+        w.writerow([k] + [f"{out[v][s][k]:.4g}" if isinstance(out[v][s][k], float) else out[v][s][k]
+                          for v in ("RR_COPV", "RB_COPV_n1.30") for s in ("S1", "S2")])
+    for k in ("GLOM_kg", "S1_dry_kg", "S2_dry_kg", "S2_m0_kg", "twr2", "rb"):
+        w.writerow([k] + [f"{out[v][k]:.4g}" if out[v][k] is not None else "" for v in ("RR_COPV", "RB_COPV_n1.30") for _ in (0, 1)])
+
+# readable sheet
+sel = ["diameter_m", "wall_t_mm", "wall_governed_by", "ullage_frac_of_prop_vol", "propellant_kg", "ox_tank_vol_m3", "fuel_tank_vol_m3",
+       "ox_cyl_len_m", "fuel_cyl_len_m", "dome_height_m", "tank_stack_len_m", "tank_mass_kg", "he_bottle_vol_L", "he_bottle_sphere_dia_m", "he_stored_mass_kg"]
+fmt = lambda x: f"{x:.3f}" if isinstance(x, float) else str(x)
+md = ["# CAD dimension sheet (generated by export_cad.py from solver output)\n",
+      "Conceptual geometry only: tank stack and He bottles. 2:1 ellipsoidal domes, two separate tanks (ox, fuel) per stage, "
+      "no common-bulkhead credit, engines/skirts/interstage length/fairing not sized by the model.\n",
+      "| parameter | R/R S1 | R/R S2 | R/B n=1.30 S1 | R/B n=1.30 S2 |", "|---|---|---|---|---|"]
+for k in sel:
+    md.append("| " + k + " | " + " | ".join(fmt(out[v][s][k]) for v in ("RR_COPV", "RB_COPV_n1.30") for s in ("S1", "S2")) + " |")
+md.append(f"\nGLOM: R/R {out['RR_COPV']['GLOM_kg']:.0f} kg, R/B {out['RB_COPV_n1.30']['GLOM_kg']:.0f} kg; "
+          f"R/B Rb = {out['RB_COPV_n1.30']['rb']:.3f}, T/W2 R/R {out['RR_COPV']['twr2']}, R/B {out['RB_COPV_n1.30']['twr2']}.")
+open("cad_dimensions.md", "w").write("\n".join(md))
+print("\n".join(md))

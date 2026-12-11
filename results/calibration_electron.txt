@@ -1,0 +1,9 @@
+Electron-like vehicle, 500 km circular, my ascent model (no Earth-rotation credit)
+ S2 dry  payload    GLOM                  S1 burnout    dv2  ideal-dv / losses
+    200      321   12765  alt   71 km v  2962 m/s    115   9370 m/s /  1757 m/s
+    250      271   12765  alt   71 km v  2962 m/s    115   9370 m/s /  1757 m/s
+    300      221   12765  alt   71 km v  2962 m/s    115   9370 m/s /  1757 m/s
+    350      171   12765  alt   71 km v  2962 m/s    115   9370 m/s /  1757 m/s
+
+Published: ~200 kg to 500 km SSO (updated figure), 300 kg to LEO (orbit not specified).
+Same vehicle, S2 dry 250 kg, with 400 m/s Earth-rotation credit (equatorial-ish): 323 kg
